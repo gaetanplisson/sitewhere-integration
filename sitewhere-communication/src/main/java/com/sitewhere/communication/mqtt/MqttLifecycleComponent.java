@@ -36,11 +36,39 @@ public class MqttLifecycleComponent extends TenantEngineLifecycleComponent {
     public static final long DEFAULT_CONNECT_TIMEOUT_SECS = 5;
 
     /**
-     * Seconds the PUBACK of a QoS 1 PUBLISH is waited for, as the echo-clock
-     * device (PUBACK_TIMEOUT): one message in flight per connection, as the
-     * clients of the microbenchmarks (berserker max-inflight 1)
+     * Seconds the PUBACK of a QoS 1 PUBLISH is waited for before the connection
+     * is taken as cut, as the echo-clock device (PUBACK_TIMEOUT)
      */
     public static final long DEFAULT_PUBACK_TIMEOUT_SECS = 5;
+
+    /** Environment variable of the QoS 1 messages in flight per publisher */
+    public static final String ENV_MAX_INFLIGHT = "MQTT_MAX_INFLIGHT";
+
+    /**
+     * Messages in flight without {@link #ENV_MAX_INFLIGHT}: the default of MQTT
+     * (Receive Maximum of MQTT 5, bound of the 16-bit packet identifiers; MQTT
+     * 3.1.1 and fusesource set no limit)
+     */
+    public static final int DEFAULT_MAX_INFLIGHT = 65535;
+
+    /**
+     * QoS 1 messages in flight per publisher: {@link #ENV_MAX_INFLIGHT}, else
+     * {@link #DEFAULT_MAX_INFLIGHT} (1: each PUBACK waited for before the next
+     * PUBLISH).
+     * 
+     * @return
+     */
+    public static int getMaxInflight() {
+	String value = System.getenv(ENV_MAX_INFLIGHT);
+	if (value != null && !value.trim().isEmpty()) {
+	    try {
+		return Math.max(1, Integer.parseInt(value.trim()));
+	    } catch (NumberFormatException e) {
+		// Default below.
+	    }
+	}
+	return DEFAULT_MAX_INFLIGHT;
+    }
 
     /** Configuration parameters */
     private IMqttConfiguration configuration;
@@ -78,6 +106,18 @@ public class MqttLifecycleComponent extends TenantEngineLifecycleComponent {
 	} catch (Exception e) {
 	    throw new SiteWhereException("Unable to connect to MQTT broker.", e);
 	}
+    }
+
+    /**
+     * New {@link MqttPublisher} on the broker of the configuration (after
+     * {@link #start(ILifecycleProgressMonitor)}): QoS 1, {@link #getMaxInflight()}
+     * messages in flight, reconnection and publication again as the echo-clock
+     * device.
+     * 
+     * @return
+     */
+    public MqttPublisher newPublisher() {
+	return new MqttPublisher(mqtt, getMaxInflight());
     }
 
     /*
